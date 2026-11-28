@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pp-doclayoutv4"
+version = "0.1.0"
+description = "PP-DocLayoutV4 document layout analysis on CPUs and GPUs from several makers: ONNX Runtime, OpenVINO or PaddlePaddle; 25 classes, four-point boxes, reading order"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "Apache-2.0" }
+authors = [{ name = "OmniDoc" }]
+keywords = ["document layout analysis", "reading order", "PP-DocLayoutV4", "ONNX", "OpenVINO", "PaddlePaddle"]
+classifiers = [
+    "License :: OSI Approved :: Apache Software License",
+    "Programming Language :: Python :: 3",
+    "Operating System :: OS Independent",
+    "Topic :: Scientific/Engineering :: Image Recognition",
+]
+dependencies = ["numpy>=1.24", "opencv-python-headless>=4.8", "PyMuPDF>=1.23"]
+
+[project.optional-dependencies]
+cpu = ["onnxruntime>=1.18,<2"]
+cuda = ["onnxruntime-gpu>=1.18,<2"]
+directml = ["onnxruntime-directml>=1.18,<2"]
+openvino = ["openvino>=2024.4"]
+paddle = ["paddlepaddle>=3.0,<4"]
+
+[project.scripts]
+pp-doclayoutv4 = "v4_layout:main"
+pp-doclayoutv4-download = "download_model:main"
+
+[project.urls]
+Homepage = "https://github.com/omnidocai/PP-DocLayoutV4"
+Models = "https://huggingface.co/omnidoc/PP-DocLayoutV4"
+Paper = "https://github.com/omnidocai/PP-DocLayoutV4/blob/main/paper/PP-DocLayoutV4-ONNX.pdf"
+
+[tool.setuptools]
+py-modules = ["v4_layout", "download_model"]

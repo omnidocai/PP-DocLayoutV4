@@ -4,6 +4,7 @@
 #   bash run.sh page.png scans/ paper.pdf -o out/ --vis                    # CPU
 #   V4_RUNTIME=openvino bash run.sh scans/ -o out/ --device openvino        # Intel CPU / GPU / NPU
 #   V4_RUNTIME=cuda bash run.sh scans/ -o out/ --device cuda                # NVIDIA
+#   V4_RUNTIME=paddle-gpu bash run.sh scans/ -o out/ --device paddle:gpu    # official Paddle model, NVIDIA
 # AMD GPUs on Linux: install AMD's onnxruntime build into the venv yourself (README), then --device migraphx.
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)

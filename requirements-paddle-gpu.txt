@@ -1,0 +1,4 @@
+# --device paddle:gpu: the official Paddle inference model on NVIDIA GPUs. paddlepaddle-gpu wheels come from Paddle's
+# own index, one per CUDA version (this one: CUDA 12.6; see paddlepaddle.org.cn for others)
+--extra-index-url https://www.paddlepaddle.org.cn/packages/stable/cu126/
+paddlepaddle-gpu>=3.0,<4

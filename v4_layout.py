@@ -1,5 +1,5 @@
-"""PP-DocLayoutV4 layout detection from its ONNX graph on CPUs and GPUs of several makers: images, folders or PDF
-pages in, one JSON per page out.
+"""PP-DocLayoutV4 layout detection on CPUs and GPUs of several makers, from its ONNX graph or from the official Paddle
+inference model: images, folders or PDF pages in, one JSON per page out.
 
     python v4_layout.py page.png scans/ paper.pdf -o out/ [--device cpu] [--vis] [--threads 8] [--workers 1]
 
@@ -10,6 +10,8 @@ pages in, one JSON per page out.
   dml                 onnxruntime DirectML (Windows 10/11: AMD, Intel or NVIDIA GPUs)  pip install onnxruntime-directml
   migraphx            onnxruntime MIGraphX (AMD Instinct / Radeon on Linux, ROCm)      onnxruntime-migraphx (AMD's build)
   rocm                onnxruntime ROCm (AMD on Linux, older onnxruntime-rocm builds)
+  paddle[:cpu|gpu]    PaddlePaddle Inference on the official model folder PP-DocLayoutV4_infer/ (inference.json,
+                      inference.pdiparams)                                             pip install paddlepaddle(-gpu)
 All in FP32 (OpenVINO is told so: its GPU plugin would otherwise run FP16), so every device gives the official
 graph's boxes, up to float rounding.
 
@@ -48,11 +50,24 @@ LABELS = ["abstract", "algorithm", "aside_text", "chart", "content", "display_fo
 S = 800
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff", ".webp"}
 DEFAULT_MODEL = Path(__file__).resolve().parent / "PP-DocLayoutV4.onnx"
+DEFAULT_PADDLE = Path(__file__).resolve().parent / "PP-DocLayoutV4_infer"
+# where download_model.py puts the model when this script is installed with pip
+MODEL_HOME = Path(os.getenv("PP_DOCLAYOUTV4_HOME") or Path.home() / ".cache" / "pp-doclayoutv4")
+
+
+def find_model(device="cpu"):
+    """PP-DocLayoutV4.onnx (or the Paddle folder PP-DocLayoutV4_infer/ for --device paddle) in the current folder,
+    beside this script or in MODEL_HOME; None when it is in none of them."""
+    name = DEFAULT_PADDLE.name if device.partition(":")[0] == "paddle" else DEFAULT_MODEL.name
+    for d in (Path.cwd(), Path(__file__).resolve().parent, MODEL_HOME):
+        if (d / name).exists():
+            return d / name
+    return None
 
 
 # ---------------------------------------------------------------- model
 
-DEVICES = ("cpu", "openvino", "cuda", "dml", "migraphx", "rocm")
+DEVICES = ("cpu", "openvino", "cuda", "dml", "migraphx", "rocm", "paddle")
 _ORT = {  # device -> onnxruntime provider (with its options), the package that has it
     "cpu": ("CPUExecutionProvider", {}, "onnxruntime"),
     "cuda": ("CUDAExecutionProvider", {"device_id": 0}, "onnxruntime-gpu"),
@@ -69,6 +84,8 @@ class V4Onnx:
         kind, _, target = device.partition(":")
         if kind not in DEVICES:
             sys.exit(f"unknown device {device!r}: one of {', '.join(DEVICES)} (openvino may name a device: openvino:GPU)")
+        if kind == "paddle":
+            sys.exit("--device paddle runs the Paddle model folder: use open_model() or V4Paddle")
         self.device = device
         if kind == "openvino":
             import openvino as ov
@@ -125,6 +142,54 @@ class V4Onnx:
             self._req.infer(feed)
             return [self._req.get_output_tensor(i).data.copy() for i in range(len(self._ov.outputs))]
         return self.sess.run(None, feed)
+
+
+class V4Paddle:
+    """The official V4 inference model (PP-DocLayoutV4_infer/) in PaddlePaddle Inference, FP32: paddle (CPU, plain
+    FP32 kernels: Paddle's oneDNN backend cannot run this graph) or paddle:gpu."""
+
+    def __init__(self, model_dir, threads=0, device="paddle"):
+        try:
+            import paddle
+            import paddle.inference as pi
+        except ImportError:
+            sys.exit("--device paddle needs PaddlePaddle 3: pip install paddlepaddle (CPU) or paddlepaddle-gpu (see "
+                     "requirements-paddle-gpu.txt)")
+        target = (device.partition(":")[2] or "cpu").lower()
+        if target not in ("cpu", "gpu"):
+            sys.exit(f"unknown device {device!r}: paddle, paddle:cpu or paddle:gpu")
+        d = Path(model_dir)
+        cfg = pi.Config(str(d / "inference.json"), str(d / "inference.pdiparams"))
+        if target == "gpu":
+            cfg.enable_use_gpu(2000, 0)
+        else:
+            cfg.disable_gpu()
+            cfg.disable_mkldnn()
+            if threads > 0:
+                cfg.set_cpu_math_library_num_threads(threads)
+        cfg.disable_glog_info()
+        self.pred = pi.create_predictor(cfg)
+        self.device = f"paddle:{target}"
+        self.backend = f"paddle {paddle.__version__} {target}"
+
+    def run(self, rgb800, sizes):
+        """Same inputs and outputs as V4Onnx.run."""
+        x = np.ascontiguousarray(rgb800.transpose(0, 3, 1, 2)).astype(np.float32) * np.float32(1.0 / 255.0)
+        b = len(sizes)
+        feed = {"image": x,
+                "im_shape": np.full((b, 2), float(S), np.float32),
+                "scale_factor": np.array([[S / h, S / w] for h, w in sizes], np.float32)}
+        for name in self.pred.get_input_names():
+            self.pred.get_input_handle(name).copy_from_cpu(feed[name])
+        self.pred.run()
+        return [self.pred.get_output_handle(n).copy_to_cpu() for n in self.pred.get_output_names()]
+
+
+def open_model(model=None, threads=0, device="cpu"):
+    """V4Paddle for paddle[:cpu|gpu], else V4Onnx; model defaults to find_model()."""
+    if device.partition(":")[0] == "paddle":
+        return V4Paddle(model or find_model(device) or DEFAULT_PADDLE, threads, device)
+    return V4Onnx(model or find_model(device) or DEFAULT_MODEL, threads, device)
 
 
 def preprocess(bgr):
@@ -350,7 +415,7 @@ _W = {}
 def _worker_init(model, threads, device="cpu"):
     import cv2
     cv2.setNumThreads(1)
-    _W["model"] = V4Onnx(model, threads, device)
+    _W["model"] = open_model(model, threads, device)
 
 
 def process(job, out_dir, conf, dpi, vis):
@@ -374,22 +439,26 @@ def process(job, out_dir, conf, dpi, vis):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="PP-DocLayoutV4 (ONNX) layout detection on CPUs and GPUs")
+    ap = argparse.ArgumentParser(description="PP-DocLayoutV4 layout detection on CPUs and GPUs (ONNX or Paddle)")
     ap.add_argument("inputs", nargs="+", help="image files, folders (searched recursively) or PDF files")
     ap.add_argument("-o", "--out", default="v4_out", help="output folder (default v4_out)")
-    ap.add_argument("--model", default=str(DEFAULT_MODEL), help="ONNX model (default: PP-DocLayoutV4.onnx beside "
-                                                                "this script)")
+    ap.add_argument("--model", help="ONNX model, or the Paddle model folder for --device paddle (default: "
+                                    "PP-DocLayoutV4.onnx or PP-DocLayoutV4_infer/ beside this script)")
     ap.add_argument("--conf", type=float, default=0.5, help="score threshold (default 0.5)")
-    ap.add_argument("--device", default="cpu", help="cpu (default), openvino[:CPU|GPU|NPU|AUTO], cuda, dml, migraphx "
-                                                    "or rocm (see the module's docstring)")
+    ap.add_argument("--device", default="cpu", help="cpu (default), openvino[:CPU|GPU|NPU|AUTO], cuda, dml, migraphx, "
+                                                    "rocm or paddle[:cpu|gpu] (see the module's docstring)")
     ap.add_argument("--threads", type=int, default=0, help="CPU threads per worker (0 = the runtime's default)")
     ap.add_argument("--workers", type=int, default=1, help="pages in parallel, one model per worker (default 1)")
     ap.add_argument("--dpi", type=int, default=150, help="PDF render resolution (default 150)")
     ap.add_argument("--vis", action="store_true", help="also write <name>.vis.jpg with the boxes drawn")
     args = ap.parse_args()
 
+    paddle = args.device.partition(":")[0] == "paddle"
+    args.model = args.model or str(find_model(args.device) or (DEFAULT_PADDLE if paddle else DEFAULT_MODEL))
     if not Path(args.model).exists():
-        sys.exit(f"model not found: {args.model} (see README: PP-DocLayoutV4.onnx)")
+        kind = "paddle" if paddle else "onnx"
+        sys.exit(f"model not found: {args.model} (download it: pp-doclayoutv4-download {kind}, or python "
+                 f"download_model.py {kind} in a checkout)")
     jobs = list_jobs(args.inputs, args.dpi)
     if not jobs:
         sys.exit("no images or PDF pages found")

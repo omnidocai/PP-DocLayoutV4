@@ -1,0 +1,2 @@
+# --device paddle: the official Paddle inference model (PP-DocLayoutV4_infer/) on the CPU, PaddlePaddle 3
+paddlepaddle>=3.0,<4
