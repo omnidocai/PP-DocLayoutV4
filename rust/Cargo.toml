@@ -1,0 +1,37 @@
+[package]
+name = "pp-doclayoutv4"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "PP-DocLayoutV4 document layout analysis on ONNX Runtime: 25 layout classes, four-point boxes, reading order"
+repository = "https://github.com/omnidocai/PP-DocLayoutV4"
+readme = "README.md"
+
+[lib]
+name = "pp_doclayoutv4"
+path = "src/lib.rs"
+
+[[bin]]
+name = "pp-doclayoutv4"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "tiff", "webp"] }
+ort = { version = "=2.0.0-rc.10", default-features = false, features = ["std"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+
+[features]
+default = ["download-binaries"]
+# ONNX Runtime downloaded at build time and copied next to the program
+download-binaries = ["ort/download-binaries", "ort/copy-dylibs"]
+# an ONNX Runtime already on the machine, loaded at run time: ORT_DYLIB_PATH=/path/to/libonnxruntime.so
+# (cargo build --no-default-features --features load-dynamic)
+load-dynamic = ["ort/load-dynamic"]
+# Execution providers besides the CPU (ONNX Runtime builds with them are downloaded where available)
+cuda = ["ort/cuda"]
+directml = ["ort/directml"]
+openvino = ["ort/openvino"]
+
+[profile.release]
+opt-level = 3
