@@ -1,0 +1,2 @@
+# --device cuda: NVIDIA GPUs (CUDA 12 and cuDNN 9 libraries on the machine or from the nvidia-* wheels)
+onnxruntime-gpu>=1.18,<2

@@ -1,0 +1,2 @@
+# --device dml: Windows 10/11, any DirectX 12 GPU (AMD Radeon, Intel Arc / Iris Xe, NVIDIA)
+onnxruntime-directml>=1.18,<2

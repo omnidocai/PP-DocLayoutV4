@@ -1,0 +1,2 @@
+# --device cpu: any x86-64 CPU (Intel or AMD)
+onnxruntime>=1.18,<2

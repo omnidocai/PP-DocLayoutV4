@@ -1,0 +1,5 @@
+# PP-DocLayoutV4 ONNX: what every device needs. Parity and speed were measured with opencv-python-headless 4.10.0.84
+# (the GPU service's OpenCV version, for the same cubic resize) and numpy 2.2.6 on Python 3.10.
+numpy>=1.24
+opencv-python-headless==4.10.0.84
+PyMuPDF>=1.23
