@@ -26,6 +26,19 @@ Everything runs in FP32 (OpenVINO is told so: its GPU plugin would otherwise use
 
 ## Quick start
 
+From PyPI and crates.io:
+
+```bash
+pip install "pp-doclayoutv4[cpu]"      # or [cuda], [openvino], [directml], [paddle]
+pp-doclayoutv4-download                # model into ~/.cache/pp-doclayoutv4 (PP_DOCLAYOUTV4_HOME moves it)
+pp-doclayoutv4 page.png scans/ paper.pdf -o out --vis
+
+cargo install pp-doclayoutv4           # the Rust command line (same name: keep one of the two on PATH)
+pp-doclayoutv4 page.png scans/ -o out --model ~/.cache/pp-doclayoutv4/PP-DocLayoutV4.onnx
+```
+
+From the repository:
+
 ```bash
 git clone https://github.com/omnidocai/PP-DocLayoutV4 && cd PP-DocLayoutV4
 python download_model.py            # PP-DocLayoutV4.onnx from Hugging Face, SHA-256 checked (paddle / all for the Paddle model)
