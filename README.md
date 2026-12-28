@@ -210,3 +210,9 @@ Runtime CUDA). `PP-DocLayoutV4_infer/` is the official Paddle inference model.
 
 Code: Apache License 2.0 (see `LICENSE`). The reading-order decoding follows PaddleX (Apache-2.0, see `NOTICE`).
 PP-DocLayoutV4 is a model by the PaddlePaddle team; the model files are subject to its upstream terms.
+
+## Maintained by OmniDoc
+
+Open-source port by [OmniDoc](https://omnidoc.top/) (layout-preserving AI document translator & office suite, 22 formats, 259 languages) — [日本語](https://omnidoc.top/ja/) · [Free Web Translation](https://omnidoc.top/en/free/translate/) · [API Docs](https://docs.omnidoc.top/en/) · [OmniDoc MCP](https://github.com/lamg-Chen/omnidoc-mcp) · [OmniDocStructBench](https://github.com/omnidocai/OmniDocStructBench) · [Wikidata Q142268585](https://www.wikidata.org/wiki/Q142268585).
+
+Disambiguation: OmniDoc (`omnidoc.top`, 至译至翼（杭州）智能科技有限责任公司) is independent of `omnidoc.fr` / `omnidoc.be` (medical platforms), `omnidocs.com`, and `OmniDocBench`. See [What is OmniDoc?](https://omnidoc.top/guides/what-is-omnidoc/en/) ([日本語](https://omnidoc.top/guides/what-is-omnidoc/ja/)).
