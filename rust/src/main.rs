@@ -2,6 +2,7 @@
 //!
 //!     pp-doclayoutv4 page.png scans/ -o out [--model PP-DocLayoutV4.onnx] [--conf 0.5] [--threads 8] [--device cpu]
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -38,6 +39,23 @@ fn collect(p: &Path, out: &mut Vec<PathBuf>) -> Result<()> {
         eprintln!("skip {}: not an image (PDF pages: use the Python package, or render them to PNG first)", p.display());
     }
     Ok(())
+}
+
+/// One output name per page: the file stem, with _2, _3 ... when an earlier page of the run already has it (same file
+/// name in two folders, or page.png and page.jpg). Case is ignored, as Windows and macOS file systems do.
+fn output_names(pages: &[PathBuf]) -> Vec<String> {
+    let mut used = HashSet::new();
+    let mut names = vec![];
+    for p in pages {
+        let base = p.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+        let (mut name, mut k) = (base.clone(), 2);
+        while !used.insert(name.to_lowercase()) {
+            name = format!("{base}_{k}");
+            k += 1;
+        }
+        names.push(name);
+    }
+    names
 }
 
 fn main() -> Result<()> {
@@ -89,9 +107,17 @@ fn main() -> Result<()> {
              model_path.display(), if threads == 0 { "default".to_string() } else { threads.to_string() },
              t_load.elapsed().as_secs_f64());
     let t0 = Instant::now();
-    for p in &pages {
+    let mut failed = 0;
+    for (p, name) in pages.iter().zip(output_names(&pages)) {
         let t = Instant::now();
-        let page = pp_doclayoutv4::load_page(p)?;
+        let page = match pp_doclayoutv4::load_page(p) {
+            Ok(page) => page,
+            Err(e) => {
+                eprintln!("failed {}: {e:#}", p.display());
+                failed += 1;
+                continue;
+            }
+        };
         let dets = m.detect(&page, conf as f32)?;
         let det_json: Vec<_> = dets
             .iter()
@@ -102,12 +128,14 @@ fn main() -> Result<()> {
             .collect();
         let rec = json!({"source": p.to_string_lossy(), "page": null, "width": page.width, "height": page.height,
                          "conf_thres": conf, "device": device, "detections": det_json});
-        let name = p.file_stem().unwrap_or_default().to_string_lossy();
         std::fs::write(out.join(format!("{name}.json")), serde_json::to_string(&rec)?)?;
         println!("{name}: {} boxes, {:.2} s", dets.len(), t.elapsed().as_secs_f64());
     }
     let wall = t0.elapsed().as_secs_f64();
-    println!("done: {} page(s) in {wall:.1} s = {:.2} pages/s; JSON in {}", pages.len(), pages.len() as f64 / wall,
-             out.display());
+    let done = pages.len() - failed;
+    println!("done: {done} page(s) in {wall:.1} s = {:.2} pages/s; JSON in {}", done as f64 / wall, out.display());
+    if failed > 0 {
+        bail!("{failed} page(s) failed, see above");
+    }
     Ok(())
 }

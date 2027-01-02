@@ -15,7 +15,8 @@ inference model: images, folders or PDF pages in, one JSON per page out.
 All in FP32 (OpenVINO is told so: its GPU plugin would otherwise run FP16), so every device gives the official
 graph's boxes, up to float rounding.
 
-Each page gives out/<name>.json (one file per image, <name>_p0001.json ... for PDF pages):
+Each page gives out/<name>.json (one file per image, <name>_p0001.json ... for PDF pages; a name already taken in
+this run gets _2, _3 ..., and "source" tells which file it came from):
     {"source", "page", "width", "height", "conf_thres", "device",
      "detections": [{"read_index", "class", "class_name", "conf", "box": [x1, y1, x2, y2], "quad": [[x, y] x 4]}]}
 with `box` the region's axis-aligned rectangle in page pixels and `quad` the model's four-point box,
@@ -365,8 +366,12 @@ def list_jobs(inputs, dpi):
         files = sorted(f for f in p.rglob("*") if f.suffix.lower() in IMAGE_EXT | {".pdf"}) if p.is_dir() else [p]
         for f in files:
             if f.suffix.lower() == ".pdf":
-                with _pymupdf().open(f) as doc:
-                    jobs += [(str(f), i) for i in range(doc.page_count)]
+                pymupdf = _pymupdf()
+                try:
+                    with pymupdf.open(f) as doc:
+                        jobs += [(str(f), i) for i in range(doc.page_count)]
+                except Exception:  # unreadable: kept as one job, which fails with the reason when it is loaded
+                    jobs.append((str(f), 0))
             elif f.suffix.lower() in IMAGE_EXT:
                 jobs.append((str(f), None))
             else:
@@ -390,6 +395,21 @@ def load_page(src, page, dpi):
 def page_name(src, page):
     stem = Path(src).stem
     return stem if page is None else f"{stem}_p{page + 1:04d}"
+
+
+def output_names(jobs):
+    """One output name per job: page_name(), with _2, _3 ... when an earlier job of the run already has it (same file
+    name in two folders, or page.png and page.jpg). Case is ignored, as Windows and macOS file systems do."""
+    names, used = [], set()
+    for src, page in jobs:
+        base = name = page_name(src, page)
+        k = 2
+        while name.lower() in used:
+            name = f"{base}_{k}"
+            k += 1
+        used.add(name.lower())
+        names.append(name)
+    return names
 
 
 def draw(bgr, dets, path):
@@ -418,7 +438,7 @@ def _worker_init(model, threads, device="cpu"):
     _W["model"] = open_model(model, threads, device)
 
 
-def process(job, out_dir, conf, dpi, vis):
+def process(job, name, out_dir, conf, dpi, vis):
     src, page = job
     t0 = time.perf_counter()
     bgr = load_page(src, page, dpi)
@@ -429,7 +449,6 @@ def process(job, out_dir, conf, dpi, vis):
     t2 = time.perf_counter()
     dets = postprocess(outs, 0, h, w, conf)
     t3 = time.perf_counter()
-    name = page_name(src, page)
     rec = {"source": src, "page": None if page is None else page + 1, "width": w, "height": h, "conf_thres": conf,
            "device": _W["model"].device, "detections": dets}
     (Path(out_dir) / f"{name}.json").write_text(json.dumps(rec, ensure_ascii=False), encoding="utf-8")
@@ -470,23 +489,40 @@ def main():
           f"{' (' + _W['model'].backend + ')' if 'model' in _W else ''}; threads {args.threads or 'default'}; "
           f"workers {args.workers}", flush=True)
     t0 = time.perf_counter()
-    stats = []
+    stats, failed = [], 0
+
+    def report(job, result):
+        """Print one page's line; an unreadable page is reported and counted, and the batch goes on."""
+        nonlocal failed
+        try:
+            s = result()
+        except Exception as e:
+            failed += 1
+            page = "" if job[1] is None else f" page {job[1] + 1}"
+            print(f"failed {job[0]}{page}: {e}", file=sys.stderr, flush=True)
+            return
+        stats.append(s)
+        print(f"{s[0]}: {s[1]} boxes, {sum(s[2:]):.2f} s", flush=True)
+
+    names = output_names(jobs)
     if args.workers <= 1:
         print(f"model loaded in {t0 - t_load:.1f} s", flush=True)
-        for job in jobs:
-            stats.append(process(job, args.out, args.conf, args.dpi, args.vis))
-            print(f"{stats[-1][0]}: {stats[-1][1]} boxes, {sum(stats[-1][2:]):.2f} s", flush=True)
+        for job, name in zip(jobs, names):
+            report(job, lambda: process(job, name, args.out, args.conf, args.dpi, args.vis))
     else:
         with cf.ProcessPoolExecutor(args.workers, mp_context=mp.get_context("spawn"), initializer=_worker_init,
                                     initargs=(args.model, args.threads, args.device)) as pool:
-            futs = [pool.submit(process, j, args.out, args.conf, args.dpi, args.vis) for j in jobs]
+            futs = {pool.submit(process, j, n, args.out, args.conf, args.dpi, args.vis): j for j, n in zip(jobs, names)}
             for f in cf.as_completed(futs):
-                stats.append(f.result())
-                print(f"{stats[-1][0]}: {stats[-1][1]} boxes, {sum(stats[-1][2:]):.2f} s", flush=True)
+                report(futs[f], f.result)
+    if not stats:
+        sys.exit(f"no page could be read ({failed} failed)")
     wall = time.perf_counter() - t0
     pre, inf, post = (sum(s[i] for s in stats) / len(stats) for i in (2, 3, 4))
     print(f"done: {len(stats)} page(s) in {wall:.1f} s = {len(stats) / wall:.2f} pages/s; per page pre {pre:.3f} s, "
           f"model {inf:.3f} s, post {post:.3f} s; JSON in {args.out}", flush=True)
+    if failed:
+        sys.exit(f"{failed} page(s) failed, see above")
 
 
 if __name__ == "__main__":

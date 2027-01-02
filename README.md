@@ -98,7 +98,9 @@ for b in boxes:
 
 ## Output
 
-One JSON per image (`out/<name>.json`) or PDF page (`out/<name>_p0001.json`), the same from Python and Rust:
+One JSON per image (`out/<name>.json`) or PDF page (`out/<name>_p0001.json`), the same from Python and Rust.
+When two inputs share a name (`a/page1.png` and `b/page1.png`), the later one becomes `page1_2.json`; `source` tells
+which file it came from. A file that cannot be read is reported and skipped, and the exit code is then 1:
 
 ```json
 {"source": "paper.pdf", "page": 1, "width": 1275, "height": 1650, "conf_thres": 0.5, "device": "cpu",
